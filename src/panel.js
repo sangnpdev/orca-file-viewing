@@ -10,8 +10,12 @@ const saved = {
 }
 
 let roots = []
-let root = null // id của thư mục gốc đang chọn
+let skipped = []
+let root = null // id của thư mục gốc đang hiện
+let focused = null // id workspace đang mở trong Orca
+let pinned = saved.get('pinned') // id người dùng tự chọn; null là tự theo workspace đang mở
 let openDirs = new Set()
+const dirTimes = new Map() // rel -> mtime lúc đọc, để biết thư mục nào đã đổi
 let file = null // { rel, mtime, size, revealed, state, copyText }
 let loading = null // AbortController của lần tải gần nhất
 let shown = null // AbortController của nội dung đang hiện
@@ -21,18 +25,41 @@ const saveRoot = () => saved.set(`root:${root}`, { open: [...openDirs], file: fi
 
 // ---- Cây thư mục ----
 
-const picker = h('select', { label: 'Workspace', onchange: () => selectRoot(picker.value) })
+const picker = h('select', {
+  label: 'Thư mục đang xem',
+  onchange: () => {
+    pinned = picker.value || null
+    saved.set('pinned', pinned)
+    chooseRoot()
+  }
+})
 const tree = h('ul', { className: 'tree' })
 const results = h('div', { className: 'results', hidden: true })
 
+// Giữ lại các dòng cũ khi tải lại, nên nhánh đang mở và vị trí cuộn không mất.
 async function fillDir(ul, rel) {
+  const mine = root
   try {
-    const { entries, truncated } = await request('list', { root, rel })
-    ul.replaceChildren(...entries.map((entry) => h('li', {}, treeNode(entry, rel ? `${rel}/${entry.name}` : entry.name))))
-    if (truncated) ul.append(h('li', {}, note('Chỉ hiện 2.000 mục đầu.')))
-    if (!entries.length) ul.append(h('li', {}, note('Trống')))
+    const { entries, mtime, truncated } = await request('list', { root, rel })
+    if (mine !== root) return
+    dirTimes.set(rel, mtime)
+    const old = new Map([...ul.children].filter((li) => li.dataset.key).map((li) => [li.dataset.key, li]))
+    const items = entries.map((entry) => {
+      const key = `${entry.dir ? 'd' : 'f'}:${entry.name}`
+      if (old.has(key)) return old.get(key)
+      const li = h('li', {}, treeNode(entry, rel ? `${rel}/${entry.name}` : entry.name))
+      li.dataset.key = key
+      return li
+    })
+    if (truncated) items.push(h('li', {}, note('Chỉ hiện 2.000 mục đầu.')))
+    if (!entries.length) items.push(h('li', {}, note('Trống')))
+    const focus = document.activeElement
+    ul.replaceChildren(...items)
+    if (ul.contains(focus)) focus.focus({ preventScroll: true })
     markCurrent()
   } catch (error) {
+    if (mine !== root) return
+    dirTimes.delete(rel)
     ul.replaceChildren(h('li', {}, note(`Không đọc được thư mục. (${error.message})`)))
   }
 }
@@ -41,6 +68,7 @@ function treeNode(entry, rel) {
   if (!entry.dir) return fileButton(rel, entry.name)
   const children = h('ul')
   const details = h('details', { className: entry.heavy ? 'heavy' : '' }, h('summary', { title: entry.name }, entry.name), children)
+  details.dataset.dir = rel
   // Gán open bên dưới cũng phát sự kiện toggle, nên thư mục đã mở lần trước tự tải lại.
   details.ontoggle = () => {
     if (!details.isConnected) return
@@ -64,35 +92,79 @@ function markCurrent() {
   if (file) tree.querySelector(`[data-rel="${CSS.escape(file.rel)}"]`)?.setAttribute('aria-current', 'true')
 }
 
-async function selectRoot(id, restore = true) {
+const rootOf = (id) => roots.find((r) => r.id === id)
+const labelOf = (r) => r.branch ? `${r.name} · ${r.branch}` : r.name
+
+function showPicker() {
+  const auto = rootOf(root)
+  picker.replaceChildren(
+    h('option', { value: '' }, auto && !pinned ? `${labelOf(auto)} (tự động)` : 'Tự động theo workspace đang mở'),
+    ...roots.map((r) => h('option', { value: r.id }, labelOf(r))),
+    ...skipped.map((s) => h('option', { disabled: true }, `${s.name}: ${s.reason}`)))
+  picker.value = pinned ?? ''
+  picker.title = auto ? labelOf(auto) : ''
+}
+
+async function selectRoot(id) {
+  // Cùng repo nhưng khác worktree: giữ file và các thư mục đang mở để so sánh giữa các nhánh.
+  const [before, after] = [rootOf(root), rootOf(id)]
+  const same = before?.project && before.project === after.project
+  const scroll = content.querySelector('.scroll')
+  const carried = same && file && {
+    rel: file.rel, state: file.state, position: scroll ? [scroll.scrollLeft, scroll.scrollTop] : null
+  }
+  const last = saved.get(`root:${id}`)
+  const dirs = [...(last?.open ?? []), ...(same ? openDirs : [])]
+  if (root) saveRoot()
+  root = null
   closeFile()
   root = id
-  picker.value = id
   saved.set('root', id)
-  const last = saved.get(`root:${id}`)
-  openDirs = new Set(last?.open)
-  openTab.hidden = roots.find((r) => r.id === id)?.kind !== 'workspace'
+  openDirs = new Set(dirs)
+  dirTimes.clear()
+  openTab.hidden = after.kind !== 'workspace'
+  showPicker()
   tree.replaceChildren(h('li', {}, note('Đang tải…')))
   runSearch()
-  if (restore && last?.file) openFile(last.file)
+  if (carried) openFile(carried.rel, carried)
+  else if (last?.file) openFile(last.file)
   await fillDir(tree, '')
+}
+
+function showNoRoot(text) {
+  if (root) saveRoot()
+  root = null
+  closeFile()
+  showPicker()
+  runSearch()
+  tree.replaceChildren(h('li', {}, note(text)))
+}
+
+// Chọn thư mục cần hiện: cái đã ghim, không thì workspace đang mở, không thì cái xem lần trước.
+async function chooseRoot() {
+  const remote = !pinned && skipped.find((s) => s.id && s.id === focused)
+  if (remote) return showNoRoot(`Không xem được ${remote.name}. ${remote.reason}.`)
+  const wanted = [pinned, focused, root, saved.get('root'), roots[0]?.id].find(rootOf)
+  if (!wanted) return showNoRoot('Không có workspace nào trên máy này. Có thể thêm thư mục ở Settings → Plugins → File Viewer → Thư mục thêm.')
+  if (wanted !== root) await selectRoot(wanted)
+  else showPicker()
 }
 
 async function loadRoots() {
   const answer = await request('roots', {})
-  roots = answer.roots
-  picker.replaceChildren(
-    ...roots.map((r) => h('option', { value: r.id }, r.branch ? `${r.name} (${r.branch})` : r.name)),
-    ...answer.skipped.map((s) => h('option', { disabled: true }, `${s.name}: ${s.reason}`)))
-  const has = (id) => id && roots.some((r) => r.id === id)
-  const wanted = [root, answer.focusedId, saved.get('root'), roots[0]?.id].find(has)
-  if (!wanted) {
-    closeFile()
-    root = null
-    tree.replaceChildren(h('li', {}, note('Không có workspace nào trên máy này. Có thể thêm thư mục ở Settings → Plugins → File Viewer → Thư mục thêm.')))
-  } else if (wanted !== root) await selectRoot(wanted)
-  else { picker.value = root; runSearch(); await fillDir(tree, '') }
+  ;({ roots, skipped, focusedId: focused = null } = answer)
+  // Thư mục đã ghim có thể đã bị gỡ khỏi Orca.
+  if (pinned && !rootOf(pinned)) saved.set('pinned', pinned = null)
+  const before = root
+  await chooseRoot()
+  if (root && root === before) {
+    runSearch()
+    await Promise.all(openLists().map(([ul, rel]) => fillDir(ul, rel)))
+  }
 }
+
+// Các danh sách đang hiện: gốc và những thư mục đang mở.
+const openLists = () => [[tree, ''], ...[...tree.querySelectorAll('details[open]')].map((d) => [d.lastChild, d.dataset.dir])]
 
 const reloadRoots = () => loadRoots().catch((error) =>
   tree.replaceChildren(h('li', {}, note(`Không lấy được danh sách workspace. (${error.message})`))))
@@ -190,7 +262,12 @@ function closeFile() {
 
 const describe = () => { status.textContent = formatSize(file.size) }
 
-async function openFile(rel, { line, reload = false, reveal = false } = {}) {
+const missing = (rel) => {
+  const branch = rootOf(root)?.branch
+  return `Không có ${baseName(rel)} ở ${branch ? `nhánh ${branch}` : 'thư mục này'}.`
+}
+
+async function openFile(rel, { line, reload = false, reveal = false, state = {}, position = null } = {}) {
   // Khi tải lại, nội dung cũ còn trên màn hình nên chưa được hủy.
   if (!reload || loading !== shown) loading?.abort()
   const controller = loading = new AbortController()
@@ -200,7 +277,7 @@ async function openFile(rel, { line, reload = false, reveal = false } = {}) {
     shown?.abort()
     shown = null
     find.close()
-    file = { rel, mtime: null, size: 0, revealed: reveal, state: {}, copyText: null }
+    file = { rel, mtime: null, size: 0, revealed: reveal, state, copyText: null }
     header.hidden = false
     pathLabel.textContent = pathLabel.title = rel
     status.textContent = 'Đang tải…'
@@ -229,7 +306,7 @@ async function openFile(rel, { line, reload = false, reveal = false } = {}) {
     })
     Object.assign(mine, { mtime: data.mtime, size: data.size })
     const old = reload && content.querySelector('.scroll')
-    const position = old ? [old.scrollLeft, old.scrollTop] : null
+    if (old) position = [old.scrollLeft, old.scrollTop]
     shown?.abort()
     shown = controller
     busy = false
@@ -251,7 +328,9 @@ async function openFile(rel, { line, reload = false, reveal = false } = {}) {
     if (reload) status.textContent = `Chưa tải lại được: ${error.message}`
     else {
       status.textContent = ''
-      content.replaceChildren(note(`Không mở được file. (${error.message})`))
+      content.replaceChildren(note(/ENOENT/.test(error.message)
+        ? missing(rel)
+        : `Không mở được file. (${error.message})`))
     }
   } finally {
     if (loading === controller) busy = false
@@ -269,19 +348,55 @@ function revealDir(rel) {
 }
 
 let checking = false
-setInterval(async () => {
-  if (!file || busy || checking || document.hidden || file.mtime === null) return
+async function checkFile() {
+  if (!file || busy) return
   const mine = file
-  checking = true
   try {
     const info = await request('stat', { root, rel: mine.rel })
-    if (file === mine && !busy && (info.mtime !== mine.mtime || info.size !== mine.size)) openFile(mine.rel, { reload: true })
+    if (file === mine && !busy && (info.mtime !== mine.mtime || info.size !== mine.size)) {
+      // File từng không mở được (chẳng hạn không có ở nhánh trước) thì mở lại từ đầu.
+      openFile(mine.rel, { reload: mine.mtime !== null, state: mine.state })
+    }
   } catch {
-    if (file === mine && !busy) status.textContent = `Không đọc được ${baseName(mine.rel)} nữa, có thể đã bị xóa`
-  } finally {
-    checking = false
+    if (file === mine && !busy && mine.mtime !== null) status.textContent = `${missing(mine.rel)} Đang hiện bản cũ.`
   }
+}
+
+// `git checkout`, bot tạo hay xóa file: chỉ đọc lại những thư mục đã đổi.
+async function checkTree() {
+  if (!root || !dirTimes.has('')) return
+  const mine = root
+  const lists = openLists().slice(0, 300)
+  const { branch, times } = await request('watch', { root, dirs: lists.map(([, rel]) => rel) })
+  if (mine !== root) return
+  const current = rootOf(root)
+  if (current.branch !== branch) {
+    current.branch = branch
+    showPicker()
+    if (query.value) runSearch()
+  }
+  lists.forEach(([ul, rel], i) => {
+    // null: thư mục đã mất, thư mục cha cũng đổi nên sẽ tự gỡ nó khỏi cây.
+    if (times[i] !== null && times[i] !== dirTimes.get(rel)) fillDir(ul, rel)
+  })
+}
+
+setInterval(async () => {
+  if (checking || document.hidden) return
+  checking = true
+  try { await Promise.all([checkFile(), checkTree()]) } catch { /* lần sau thử lại */ } finally { checking = false }
 }, 2000)
+
+// Orca báo mỗi khi chuyển workspace, và cả khi terminal đổi tên, nên chỉ xử lý khi id khác.
+function follow({ context }) {
+  const id = context?.workspaceId ?? null
+  if (!id || id === focused) return
+  focused = id
+  if (pinned) return
+  // Workspace vừa tạo chưa có trong danh sách.
+  if (rootOf(id) || skipped.some((s) => s.id === id)) chooseRoot()
+  else reloadRoots()
+}
 
 // ---- Bố cục ----
 
@@ -308,4 +423,4 @@ const width = saved.get('width')
 if (width) document.body.style.setProperty('--tree-width', `${width}px`)
 showMode()
 closeFile()
-reloadRoots()
+reloadRoots().then(() => orca.on('workspace.changed', follow))

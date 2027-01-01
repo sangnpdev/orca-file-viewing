@@ -5,6 +5,7 @@ const CHUNK = 700 * 1024
 const MAX_ENTRIES = 2000
 const TIME_LIMIT = 8000
 const ROOTS_TTL = 10_000
+const MAX_WATCHED = 300
 const HEAVY = new Set(['node_modules', '.git', 'dist', 'build', 'target', 'out',
   '.next', '.gradle', '.venv', 'venv', '__pycache__', '.idea', 'coverage'])
 const SECRET = /(^\.env(\..+)?$)|(\.(pem|key|p12|pfx|jks|keystore)$)|(^id_(rsa|ed25519|ecdsa)$)/i
@@ -14,6 +15,29 @@ const fail = (code, message) => Object.assign(new Error(message), { code })
 const isOutside = (base, target) => {
   const back = path.relative(base, target)
   return back === '..' || back.startsWith('..' + path.sep) || path.isAbsolute(back)
+}
+
+const isUnc = (p) => /^[\\/]{2}/.test(p)
+
+// Nhánh đang checkout, đọc thẳng từ .git/HEAD nên đúng ngay sau `git checkout`. null nếu không phải gốc của repo.
+async function currentBranch(folder) {
+  try {
+    let git = path.join(folder, '.git')
+    if (!(await fs.stat(git)).isDirectory()) {
+      // Worktree phụ: .git là file "gitdir: <đường dẫn>".
+      const target = (await fs.readFile(git, 'utf8')).match(/^gitdir: (.+)/)?.[1].trim()
+      if (!target) return null
+      git = path.resolve(folder, target)
+      // Repo lạ có thể trỏ gitdir tới \\host\share để mở kết nối mạng.
+      if (isUnc(git) && !isUnc(folder)) return null
+    }
+    const head = (await fs.readFile(path.join(git, 'HEAD'), 'utf8')).trim()
+    const branch = head.match(/^ref: refs\/heads\/(.+)$/)?.[1]
+    if (branch) return branch === '.invalid' ? null : branch
+    return /^[\da-f]{40,64}$/.test(head) ? head.slice(0, 7) : null
+  } catch {
+    return null
+  }
 }
 
 export default function activate(orca) {
@@ -27,10 +51,11 @@ export default function activate(orca) {
     for (const w of workspaces) {
       if (w.hostId === null || w.hostId === 'local') {
         roots.set(w.id, {
-          id: w.id, name: w.name, branch: w.branch, path: w.path, kind: 'workspace'
+          id: w.id, name: w.project || path.basename(w.path) || w.name, branch: w.branch,
+          project: w.projectId ?? null, path: w.path, kind: 'workspace'
         })
       } else {
-        skipped.push({ name: w.name, reason: `Nằm trên ${w.hostId}` })
+        skipped.push({ id: w.id, name: w.name, reason: `Nằm trên ${w.hostId}` })
       }
     }
     const { settings } = await orca.host.call('settings.get', {})
@@ -43,7 +68,7 @@ export default function activate(orca) {
       }
       const id = `folder:${folder}`
       roots.set(id, {
-        id, name: path.basename(folder) || folder, branch: null, path: folder, kind: 'extra'
+        id, name: path.basename(folder) || folder, branch: null, project: null, path: folder, kind: 'extra'
       })
     }
     // Giữ vài giây: đọc một file lớn gọi `read` nhiều lần, không cần hỏi lại Orca mỗi khối.
@@ -78,14 +103,17 @@ export default function activate(orca) {
     const { roots, skipped } = await loadRoots()
     const context = await orca.host.call('workspace.readContext', {})
     return {
-      roots: [...roots.values()].map(({ path: _hidden, ...rest }) => rest),
+      roots: await Promise.all([...roots.values()].map(async ({ path: folder, ...rest }) =>
+        ({ ...rest, branch: await currentBranch(folder) ?? rest.branch }))),
       skipped,
-      focusedId: roots.has(context?.workspaceId) ? context.workspaceId : null
+      focusedId: context?.workspaceId ?? null
     }
   })
 
   orca.panels.handle('list', async ({ root, rel }) => {
     const { real } = await resolveInside(root, rel)
+    // Lấy trước khi đọc, để thay đổi xảy ra giữa chừng vẫn được `watch` phát hiện.
+    const { mtimeMs: mtime } = await fs.stat(real)
     const all = await fs.readdir(real, { withFileTypes: true })
     const entries = await Promise.all(all.slice(0, MAX_ENTRIES).map(async (d) => {
       const info = await fs.stat(path.join(real, d.name)).catch(() => null)
@@ -97,7 +125,16 @@ export default function activate(orca) {
     }))
     entries.sort((a, b) => b.dir - a.dir ||
       a.name.localeCompare(b.name, undefined, { numeric: true }))
-    return { entries, truncated: all.length > MAX_ENTRIES }
+    return { entries, mtime, truncated: all.length > MAX_ENTRIES }
+  })
+
+  // Panel gọi định kỳ: nhánh hiện tại và mtime của các thư mục đang mở (null nếu không còn).
+  orca.panels.handle('watch', async ({ root, dirs }) => {
+    if (!Array.isArray(dirs) || dirs.length > MAX_WATCHED) throw fail('invalid_params', 'dirs không hợp lệ')
+    const { base } = await resolveInside(root)
+    const times = await Promise.all(dirs.map((rel) =>
+      resolveInside(root, rel).then(({ real }) => fs.stat(real)).then((info) => info.mtimeMs, () => null)))
+    return { branch: await currentBranch(base) ?? (await findRoot(root)).branch, times }
   })
 
   orca.panels.handle('stat', async ({ root, rel }) => {

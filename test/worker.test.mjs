@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -11,6 +12,8 @@ let temp
 
 const ask = (name, input) => handlers[name](input, { signal: new AbortController().signal })
 const denied = (code) => (error) => error.code === code
+
+const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { stdio: 'pipe' })
 
 before(async () => {
   temp = await fs.mkdtemp(path.join(os.tmpdir(), 'file-viewer-'))
@@ -92,6 +95,32 @@ test('open chỉ cho file trong workspace', async () => {
   const extra = (await ask('roots', {})).roots[1].id
   await assert.rejects(ask('open', { root: extra, rel: 'secret.txt' }), denied('not_permitted'))
   assert.deepEqual(await ask('open', { root: 'w1', rel: 'src/chào.js' }), { opened: true })
+})
+
+test('watch: nhánh theo git checkout, cả worktree phụ, và mtime thư mục', async () => {
+  const repo = path.join(temp, 'repo có dấu')
+  git('init', '-q', '-b', 'main', repo)
+  git('-C', repo, 'commit', '-q', '--allow-empty', '-m', 'x')
+  const before = await ask('watch', { root: 'w1', dirs: ['', 'src', 'mất', '../'] })
+  assert.equal(before.branch, 'main')
+  assert.deepEqual(before.times.map((t) => t === null), [false, false, true, true])
+  assert.equal(before.times[1], (await ask('list', { root: 'w1', rel: 'src' })).mtime)
+  git('-C', repo, 'checkout', '-q', '-b', 'tính-năng/b')
+  await fs.writeFile(path.join(repo, 'src', 'mới.js'), '')
+  const after = await ask('watch', { root: 'w1', dirs: ['', 'src'] })
+  assert.equal(after.branch, 'tính-năng/b')
+  assert.notEqual(after.times[1], before.times[1])
+  git('-C', repo, 'checkout', '-q', '--detach')
+  assert.match((await ask('watch', { root: 'w1', dirs: [] })).branch, /^[\da-f]{7}$/)
+
+  const extra = path.join(temp, 'outside')
+  await fs.rm(path.join(extra, 'secret.txt'))
+  git('-C', repo, 'worktree', 'add', '-q', '-b', 'phụ', extra)
+  const { roots } = await ask('roots', {})
+  assert.equal(roots[1].branch, 'phụ')
+  await fs.rm(path.join(extra, '.git')) // file ẩn, Windows không cho ghi đè
+  await fs.writeFile(path.join(extra, '.git'), 'gitdir: \\\\127.0.0.1\\khong-co\\x')
+  assert.equal((await ask('watch', { root: roots[1].id, dirs: [] })).branch, null)
 })
 
 test('worker chỉ import fs và path', async () => {
