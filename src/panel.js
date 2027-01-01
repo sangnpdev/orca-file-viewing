@@ -2,6 +2,7 @@ import { readFile, request } from './api.js'
 import { button, formatSize, h, note, toggle } from './dom.js'
 import { createFind } from './find.js'
 import { icon, refreshIcons, setIcon } from './icons.js'
+import { manageFiles } from './manage.js'
 import { baseName } from './paths.js'
 import { readLimit, render } from './render.js'
 
@@ -39,6 +40,7 @@ const picker = h('select', {
 const tree = h('ul', { className: 'tree' })
 const results = h('div', { className: 'results', hidden: true })
 const gitNote = h('div', { role: 'status' })
+const actionNote = h('div')
 const rowInfo = new WeakMap() // dòng trong cây -> tham số của showGit
 
 // Giữ lại các dòng cũ khi tải lại, nên nhánh đang mở và vị trí cuộn không mất.
@@ -55,6 +57,7 @@ async function fillDir(ul, rel) {
       const li = old.get(key) ?? h('li', {}, treeNode(entry, path))
       li.dataset.key = key
       const row = li.querySelector('summary, .file')
+      row.draggable = entry.name !== '.git'
       rowInfo.set(row, [entry, path, { git, inherited }])
       showGit(row)
       return li
@@ -248,12 +251,27 @@ async function loadRoots() {
   await chooseRoot()
   if (root && root === before) {
     runSearch()
-    await Promise.all(openLists().map(([ul, rel]) => fillDir(ul, rel)))
+    await refreshTree()
   }
 }
 
 // Các danh sách đang hiện: gốc và những thư mục đang mở.
 const openLists = () => [[tree, ''], ...[...tree.querySelectorAll('details[open]')].map((d) => [d.lastChild, d.dataset.dir])]
+
+const refreshTree = () => {
+  nextScan = 0
+  checkChanges()
+  return Promise.all(openLists().map(([ul, rel]) => fillDir(ul, rel)))
+}
+
+// File hoặc thư mục đã đổi chỗ: giữ nhánh đang mở và file đang xem.
+function moved(inRoot, from, to) {
+  if (inRoot !== root) return
+  const follow = (rel) => rel === from || rel.startsWith(`${from}/`) ? to + rel.slice(from.length) : rel
+  openDirs = new Set([...openDirs].map(follow))
+  if (file && follow(file.rel) !== file.rel) openFile(follow(file.rel), { state: file.state, reveal: file.revealed })
+  else saveRoot()
+}
 
 const reloadRoots = () => loadRoots().catch((error) =>
   tree.replaceChildren(h('li', {}, note(`Không lấy được danh sách workspace. (${error.message})`))))
@@ -514,10 +532,16 @@ splitter.onkeydown = (e) => {
   if (by) { e.preventDefault(); setWidth(sidebar.offsetWidth + by) }
 }
 
+const treeBox = h('div', { className: 'scroll', tabIndex: -1 }, gitNote, tree, results)
+const addButton = button('＋', () => {
+  const { left, bottom } = addButton.getBoundingClientRect()
+  if (root) openMenu(left, bottom, null, '')
+}, 'Tạo mới, dán')
 const sidebar = h('nav', { className: 'sidebar', label: 'File' },
-  h('div', { className: 'bar' }, picker, button('⟳', reloadRoots, 'Tải lại')),
+  h('div', { className: 'bar' }, picker, addButton, button('⟳', reloadRoots, 'Tải lại')),
   h('div', { className: 'bar' }, query, ...modes, caseToggle),
-  h('div', { className: 'scroll' }, gitNote, tree, results))
+  actionNote, treeBox)
+const { openMenu } = manageFiles({ box: treeBox, tree, status: actionNote, rootId: () => root, refresh: refreshTree, moved })
 document.getElementById('root').append(sidebar, splitter, viewer)
 const width = saved.get('width')
 if (width) document.body.style.setProperty('--tree-width', `${width}px`)

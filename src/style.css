@@ -182,3 +182,16 @@ option { background: var(--bg); color: var(--fg); }
 .textLayer .markedContent { display: contents; }
 .textLayer ::highlight(find), .textLayer::highlight(find) { background: #ffd54a88; color: transparent; }
 .textLayer ::highlight(find-current), .textLayer::highlight(find-current) { background: #ff963299; color: transparent; }
+
+/* Quản lý file */
+.sidebar > .scroll { outline: none; }
+.drop { background: var(--hover); box-shadow: inset 0 0 0 1px var(--hl-number); }
+.failed { color: var(--hl-keyword); }
+.menu { position: fixed; inset: auto; margin: 0; padding: 4px; min-width: 200px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; }
+.menu button { display: flex; justify-content: space-between; gap: 16px; width: 100%; border: 0; text-align: left; }
+.menu kbd { color: var(--muted); font: inherit; }
+dialog { background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; width: min(320px, 90vw); }
+dialog::backdrop { background: #0006; }
+dialog p { margin: 0 0 8px; overflow-wrap: anywhere; }
+dialog input { width: 100%; box-sizing: border-box; }
+.actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }

@@ -2,7 +2,7 @@
 
 # File Viewer cho Orca
 
-Plugin cho [Orca](https://github.com/stablyai/orca) để duyệt thư mục và xem file ngay trong panel bên phải. Chỉ đọc, chạy offline, không gửi dữ liệu đi đâu.
+Plugin cho [Orca](https://github.com/stablyai/orca) để duyệt thư mục, xem và sắp xếp file ngay trong panel bên phải. Chạy offline, không gửi dữ liệu đi đâu.
 
 Cần Orca desktop từ 1.4.291.
 
@@ -32,6 +32,26 @@ Ngoài ra:
 - `.env` và file khóa bị che cho tới khi bấm "Hiện".
 - Nút ⛶ ẩn cây thư mục để file chiếm hết panel.
 - "Mở trong tab" mở file trong tab lớn và chuyển Orca tới workspace chứa file đó. `.docx` và `.xlsx` dùng cùng bộ hiển thị với panel.
+
+## Sắp xếp file
+
+| Việc | Cách làm |
+|---|---|
+| Chuyển file, thư mục trong dự án | Kéo thả trong cây. Giữ chuột trên thư mục đang đóng để mở nó |
+| Chép file từ ngoài vào | Kéo từ Explorer vào cây, tối đa 20 MB mỗi file |
+| Dán file, thư mục hoặc ảnh chụp màn hình | Chọn chỗ dán trong cây rồi bấm `Ctrl+V` |
+| Chép file, thư mục ra ngoài | Chọn nó, bấm `Ctrl+C`, rồi `Ctrl+V` ở Explorer hoặc app khác |
+| Đổi tên | `F2` |
+| Xóa | `Delete`, file vào Thùng rác của Windows |
+| Tạo file, thư mục | Nút ＋ ở đầu panel, hoặc menu chuột phải |
+| Hoàn tác | `Ctrl+Z`, tối đa 50 thao tác gần nhất |
+
+- Plugin không ghi đè: dán hoặc chép trùng tên thì tự thêm ` (2)`, chuyển hoặc đổi tên trùng thì báo lỗi.
+- Hoàn tác việc tạo, dán hay chép vào sẽ đưa file đó vào Thùng rác. Đóng panel là mất danh sách hoàn tác.
+- Chuyển hay đổi tên file không tự sửa các `import` trỏ tới nó.
+- Không thay đổi được gì bên trong `.git`.
+- Không kéo thẳng file từ panel ra ngoài Orca được, vì Orca chặn plugin tải file xuống. Kéo thư mục từ ngoài vào cũng chưa được; hãy dùng `Ctrl+C`, `Ctrl+V`.
+- Xóa, `Ctrl+C` và hoàn tác việc xóa, tạo, dán mới chỉ có trên Windows.
 
 ## Trạng thái Git trong cây thư mục
 
@@ -81,7 +101,7 @@ Vào **Settings → Plugins → File Viewer → Thư mục thêm**, mỗi dòng 
 | `workspace:write` | Nút "Mở trong tab": mở file và chuyển tới workspace chứa nó |
 | `settings:own` | Đọc "Thư mục thêm" |
 
-Plugin có một worker Node chạy với quyền user của bạn; Orca không sandbox worker. [`worker.mjs`](worker.mjs), [`git.mjs`](git.mjs) và [`changes.mjs`](changes.mjs) chỉ dùng module có sẵn của Node để đọc file, giải nén và tính mã băm; không chạy lệnh, không ghi file, không gọi mạng. Ngoài các thư mục được phép, plugin chỉ tự đọc thông tin Git của repo chứa chúng (`.git`, `.gitignore`, cấu hình Git của bạn) để biết nhánh, file bị ignore và file chưa commit. Panel bị từ chối mọi đường dẫn nằm ngoài workspace hoặc thư mục bạn đã thêm, kể cả qua symlink.
+Plugin có một worker Node chạy với quyền user của bạn; Orca không sandbox worker. Worker chỉ dùng module có sẵn của Node và không gọi mạng. File chỉ bị thay đổi khi bạn thao tác trong mục [Sắp xếp file](#sắp-xếp-file). Trên Windows, [`files.mjs`](files.mjs) chạy hai chương trình có sẵn: `whoami.exe` để tìm Thùng rác của bạn, và `powershell.exe` với đoạn script cố định để đọc, ghi clipboard khi bạn dán hoặc chép file. Phần đọc trạng thái Git không chạy lệnh và không ghi file. Ngoài các thư mục được phép, plugin chỉ tự đọc thông tin Git của repo chứa chúng (`.git`, `.gitignore`, cấu hình Git của bạn) để biết nhánh, file bị ignore và file chưa commit. Panel bị từ chối mọi đường dẫn nằm ngoài workspace hoặc thư mục bạn đã thêm, kể cả qua symlink.
 
 ## Giới hạn
 
@@ -102,9 +122,11 @@ orca plugin dev watch .
 ```
 
 - `worker.mjs`: đọc file, tìm kiếm, kiểm tra đường dẫn.
+- `files.mjs`: chuyển, tạo file, Thùng rác và clipboard.
 - `git.mjs`: đọc nhánh, `.gitignore` và index trực tiếp từ file.
 - `changes.mjs`: tìm file chưa commit bằng cách so ổ đĩa, index và commit `HEAD`.
 - `src/panel.js`, `src/editor.js`: giao diện panel và tab Office.
+- `src/manage.js`: kéo thả, menu, phím tắt và hoàn tác.
 - `src/viewers/`: mỗi loại file một bộ hiển thị, được chọn trong `src/render.js`.
 
 Sửa trong `src/` xong phải chạy `npm run build` và commit cả `dist/` lẫn `vendor/`, vì Orca cài thẳng từ Git mà không build.

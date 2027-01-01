@@ -1,6 +1,9 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { readChanges } from './changes.mjs'
+import {
+  checkName, copyToClipboard, createEntry, freeName, isGitName, moveEntry, pasteFromClipboard, restore, trash
+} from './files.mjs'
 import { currentBranch, gitStamp, isEnvFile, readIgnores } from './git.mjs'
 
 const CHUNK = 700 * 1024
@@ -9,6 +12,7 @@ const TIME_LIMIT = 8000
 const ROOTS_TTL = 10_000
 const MAX_WATCHED = 300
 const MAX_CHANGES = 3000
+const MAX_UPLOAD = 20 * 1024 * 1024
 const HEAVY = new Set(['node_modules', '.git', 'dist', 'build', 'target', 'out',
   '.next', '.gradle', '.venv', 'venv', '__pycache__', '.idea', 'coverage'])
 const SECRET = /(^\.env(\..+)?$)|(\.(pem|key|p12|pfx|jks|keystore)$)|(^id_(rsa|ed25519|ecdsa)$)/i
@@ -166,6 +170,78 @@ export default function activate(orca) {
     } finally {
       await file.close()
     }
+  })
+
+  // ---- Thay đổi file ----
+
+  // Không đụng vào .git: hỏng một file trong đó là mất lịch sử.
+  function refuseGit(base, full) {
+    if (path.relative(base, full).split(path.sep).some(isGitName)) throw fail('not_permitted', 'Không thay đổi được bên trong .git')
+  }
+
+  async function resolveDir(rootId, rel) {
+    const { base, real } = await resolveInside(rootId, rel)
+    refuseGit(base, real)
+    if (!(await fs.stat(real)).isDirectory()) throw fail('invalid_params', 'Không phải thư mục')
+    return real
+  }
+
+  // Đường dẫn của chính mục đó, không theo symlink: xóa một link thì không được xóa đích của nó.
+  async function resolveEntry(rootId, rel) {
+    const name = typeof rel === 'string' ? path.posix.basename(rel) : ''
+    if (!name || name === '.' || name === '..' || /[\\/\0]/.test(name) || isGitName(name)) throw fail('invalid_params', 'Đường dẫn không hợp lệ')
+    const parent = path.posix.dirname(rel)
+    return path.join(await resolveDir(rootId, parent === '.' ? '' : parent), name)
+  }
+
+  orca.panels.handle('create', async ({ root, dir, name, folder = false }) => {
+    await createEntry(path.join(await resolveDir(root, dir), checkName(name)), folder === true)
+    return {}
+  })
+
+  orca.panels.handle('move', async ({ root, from, to }) => {
+    const source = await resolveEntry(root, from)
+    const target = await resolveEntry(root, to)
+    if (path.basename(source) !== path.basename(target)) checkName(path.basename(target))
+    await moveEntry(source, target)
+    return {}
+  })
+
+  orca.panels.handle('trash', async ({ root, rel }) => ({ id: await trash(await resolveEntry(root, rel)) }))
+
+  orca.panels.handle('restore', async ({ root, rel, id }) => {
+    await restore(id, await resolveEntry(root, rel))
+    return {}
+  })
+
+  orca.panels.handle('copy', async ({ root, rel }) => {
+    const full = await resolveEntry(root, rel)
+    await fs.lstat(full)
+    await copyToClipboard(full)
+    return {}
+  })
+
+  orca.panels.handle('paste', async ({ root, dir }) => ({ names: await pasteFromClipboard(await resolveDir(root, dir)) }))
+
+  // Panel gửi file thành nhiều khúc. Chỉ ghi khi đã đủ, nên gửi dở không để lại file hỏng.
+  const uploads = new Map()
+  orca.panels.handle('upload', async ({ root, dir, name, id, offset, data, done }) => {
+    const folder = await resolveDir(root, dir)
+    checkName(name)
+    for (const [key, { at }] of uploads) if (Date.now() - at > 60_000) uploads.delete(key)
+    if (offset === 0) uploads.set(id, { parts: [], size: 0, at: 0 })
+    const upload = uploads.get(id)
+    if (!upload || upload.size !== offset || typeof data !== 'string') throw fail('invalid_params', 'Chép file bị gián đoạn, hãy thử lại')
+    const part = Buffer.from(data, 'base64')
+    upload.parts.push(part)
+    upload.size += part.length
+    upload.at = Date.now()
+    if (upload.size > MAX_UPLOAD) { uploads.delete(id); throw fail('too_large', 'File quá lớn') }
+    if (!done) return {}
+    uploads.delete(id)
+    const free = await freeName(folder, name)
+    await fs.writeFile(path.join(folder, free), Buffer.concat(upload.parts), { flag: 'wx' })
+    return { name: free }
   })
 
   // Duyệt cây, bỏ thư mục nặng và symlink. Trả về null khi hết giờ.
