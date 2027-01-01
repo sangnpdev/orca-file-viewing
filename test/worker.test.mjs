@@ -130,8 +130,9 @@ test('watch: nhánh theo git checkout, cả worktree phụ, và mtime thư mục
   assert.equal((await ask('watch', { root: roots[1].id, dirs: [] })).branch, null)
 })
 
-test('worker chỉ import fs và path', async () => {
-  for (const [file, imports] of [['worker.mjs', ['node:fs/promises', 'node:path', './git.mjs']], ['git.mjs', ['node:fs/promises', 'node:path']]]) {
+test('worker chỉ import module không chạm mạng và không chạy lệnh', async () => {
+  for (const [file, imports] of [['worker.mjs', ['node:fs/promises', 'node:path', './changes.mjs', './git.mjs']],
+    ['changes.mjs', ['node:crypto', 'node:fs/promises', 'node:path', 'node:zlib', './git.mjs']], ['git.mjs', ['node:fs/promises', 'node:path']]]) {
     const source = await fs.readFile(new URL(`../${file}`, import.meta.url), 'utf8')
     assert.deepEqual([...source.matchAll(/from '([^']+)'/g)].map((m) => m[1]), imports)
     assert.doesNotMatch(source, /import\(|require\(|fetch\(|writeFile|appendFile|\.rm\(|unlink/)

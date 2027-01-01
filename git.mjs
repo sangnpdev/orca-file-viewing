@@ -3,8 +3,11 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 
 const MAX_RULES_FILE = 1024 * 1024
-const isUnc = (p) => /^[\\/]{2}/.test(p)
-const readText = (file) => fs.readFile(file, 'utf8').catch(() => '')
+// File .env thật, không tính bản mẫu như .env.example hay bản đã mã hóa .env.vault.
+export const isEnvFile = (name) =>
+  /^\.env(\..+)?$/i.test(name) && !/\.(example|sample|template|tmpl|dist|defaults?|schema|vault)$/i.test(name)
+export const isUnc = (p) => /^[\\/]{2}/.test(p)
+export const readText = (file) => fs.readFile(file, 'utf8').catch(() => '')
 
 // Thư mục .git của `folder`, hoặc null. Worktree phụ và submodule có .git là file "gitdir: <đường dẫn>".
 async function gitDirOf(folder) {
@@ -217,26 +220,38 @@ export async function gitStamp(dir) {
 
 let cachedIndex = null
 
-// Mọi file Git đang theo dõi, kèm các thư mục chứa chúng. null nếu không đọc được index.
-async function trackedPaths(file, sha256) {
+// { mtimeMs, paths }: paths là mọi file Git đang theo dõi (-> thông tin trong index) và các thư mục chứa chúng
+// (-> null). Trả về null nếu không đọc được index.
+export async function readIndex({ index: file, hashSize }) {
   const info = await fs.stat(file).catch(() => null)
-  if (!info) return new Set() // repo chưa add file nào
+  if (!info) return { mtimeMs: 0, paths: new Map() } // repo chưa add file nào
   const key = `${file}|${info.mtimeMs}|${info.size}`
-  if (cachedIndex?.key !== key) cachedIndex = { key, paths: parseIndex(await fs.readFile(file), sha256 ? 32 : 20) }
-  return cachedIndex.paths
+  if (cachedIndex?.key !== key) {
+    cachedIndex = { key, mtimeMs: info.mtimeMs, paths: parseIndex(await fs.readFile(file), hashSize) }
+  }
+  return cachedIndex.paths && cachedIndex
 }
 
 export function parseIndex(data, hashSize) {
   try {
     const version = data.readUInt32BE(4)
     if (data.toString('latin1', 0, 4) !== 'DIRC' || version < 2 || version > 4) return null
-    const paths = new Set()
+    const paths = new Map()
     let at = 12
     let name = Buffer.alloc(0)
     for (let left = data.readUInt32BE(8); left > 0; left--) {
       const start = at
       at += 40 + hashSize
-      const extended = data.readUInt16BE(at) & 0x4000
+      const flags = data.readUInt16BE(at)
+      const extended = flags & 0x4000
+      const entry = {
+        mtimeMs: data.readUInt32BE(start + 8) * 1000 + data.readUInt32BE(start + 12) / 1e6,
+        mode: data.readUInt32BE(start + 24), size: data.readUInt32BE(start + 36),
+        hash: data.toString('hex', start + 40, start + 40 + hashSize),
+        conflict: Boolean(flags & 0x3000),
+        // assume-unchanged hoặc skip-worktree: Git không so file này với ổ đĩa.
+        assumed: Boolean(flags & 0x8000 || (extended && data.readUInt16BE(at + 2) & 0x4000))
+      }
       at += extended ? 4 : 2
       let kept = 0
       if (version === 4) {
@@ -254,8 +269,10 @@ export function parseIndex(data, hashSize) {
       name = Buffer.concat([name.subarray(0, kept), data.subarray(at, end)])
       at = version === 4 ? end + 1 : start + ((end - start + 8) & ~7)
       let text = name.toString('utf8').replace(/\/$/, '') // sparse index ghi cả thư mục
+      paths.set(text, entry)
+      text = text.slice(0, Math.max(0, text.lastIndexOf('/')))
       while (text && !paths.has(text)) {
-        paths.add(text)
+        paths.set(text, null)
         text = text.slice(0, Math.max(0, text.lastIndexOf('/')))
       }
     }
@@ -266,46 +283,58 @@ export function parseIndex(data, hashSize) {
   }
 }
 
+// Luật trong một file ignore. `base` là thư mục chứa nó, tính từ gốc repo.
+export async function readRules({ file, label, base }, fold) {
+  // Git không theo symlink cho .gitignore.
+  const info = await fs.lstat(file).catch(() => null)
+  if (!info?.isFile() || info.size > MAX_RULES_FILE) return { base, rules: [] }
+  return { base, rules: parseRules(await readText(file), label, fold) }
+}
+
+// Dòng làm `rel` bị ignore, hoặc null. Không xét thư mục cha.
+export function decide(sources, rel, isDir, fold) {
+  const prepare = (s) => fold ? lower(bytes(s)) : bytes(s)
+  const name = prepare(rel.slice(rel.lastIndexOf('/') + 1))
+  for (const { base, rules } of sources.toReversed()) {
+    const local = prepare(rel.slice(base.length))
+    const rule = rules.find((r) => (isDir || !r.dirOnly) && matches(r.tokens, r.nameOnly ? name : local))
+    if (rule) return rule.negated ? null : rule.text
+  }
+  return null
+}
+
+// Repo chứa `dir` cùng mọi luật ignore áp lên các mục trong đó, null nếu không thuộc repo nào.
+export async function openRepo(dir) {
+  const found = await sourcesFor(dir)
+  if (!found) return null
+  const { config, parts, files } = found
+  const fold = setting(config, 'ignorecase')?.toLowerCase() === 'true'
+  const sources = await Promise.all(files.map((f) => readRules(f, fold)))
+  // Thư mục cha bị ignore thì mọi thứ bên trong cũng vậy, kể cả khi có .gitignore bỏ ignore ở dưới.
+  const fixed = sources.length - parts.length
+  let inherited = null
+  for (let i = 1; i <= parts.length && !inherited; i++) {
+    inherited = decide(sources.slice(0, fixed + i - 1), parts.slice(0, i).join('/'), true, fold)
+  }
+  const hashSize = setting(config, 'objectformat')?.toLowerCase() === 'sha256' ? 32 : 20
+  return { ...found, fold, sources, inherited, hashSize }
+}
+
 /**
  * entries: [{ name, dir }] nằm trong `dir`. Trả về null nếu không thuộc repo nào, không thì
  * { inherited, of(entry) -> { rule, tracked } }: rule là dòng làm nó bị ignore (hoặc null),
  * tracked là true nếu Git vẫn theo dõi nó, inherited là true nếu chính `dir` đã bị ignore.
  */
 export async function readIgnores(dir) {
-  const found = await sourcesFor(dir)
+  const found = await openRepo(dir)
   if (!found) return null
-  const { config, parts, files, index } = found
-  const fold = setting(config, 'ignorecase')?.toLowerCase() === 'true'
-  const sources = await Promise.all(files.map(async ({ file, label, base }) => {
-    // Git không theo symlink cho .gitignore.
-    const info = await fs.lstat(file).catch(() => null)
-    if (!info?.isFile() || info.size > MAX_RULES_FILE) return { base, rules: [] }
-    return { base, rules: parseRules(await readText(file), label, fold) }
-  }))
-  const prepare = (s) => fold ? lower(bytes(s)) : bytes(s)
-
-  function decide(rel, isDir, count) {
-    const name = prepare(rel.slice(rel.lastIndexOf('/') + 1))
-    for (const { base, rules } of sources.slice(0, count).reverse()) {
-      const local = prepare(rel.slice(base.length))
-      const rule = rules.find((r) => (isDir || !r.dirOnly) && matches(r.tokens, r.nameOnly ? name : local))
-      if (rule) return rule.negated ? null : rule.text
-    }
-    return null
-  }
-
-  // Thư mục cha bị ignore thì mọi thứ bên trong cũng vậy, kể cả khi có .gitignore bỏ ignore ở dưới.
-  const fixed = sources.length - parts.length
-  let inherited = null
-  for (let i = 1; i <= parts.length && !inherited; i++) {
-    inherited = decide(parts.slice(0, i).join('/'), true, fixed + i - 1)
-  }
-  const tracked = await trackedPaths(index, setting(config, 'objectformat')?.toLowerCase() === 'sha256')
+  const { parts, fold, sources, inherited } = found
+  const tracked = (await readIndex(found))?.paths
   const prefix = parts.map((p) => `${p}/`).join('')
   return {
     inherited: Boolean(inherited),
     of: (entry) => ({
-      rule: inherited ?? decide(prefix + entry.name, entry.dir, sources.length),
+      rule: inherited ?? decide(sources, prefix + entry.name, entry.dir, fold),
       tracked: tracked?.has(prefix + entry.name) ?? false
     })
   }

@@ -1,12 +1,14 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { currentBranch, gitStamp, readIgnores } from './git.mjs'
+import { readChanges } from './changes.mjs'
+import { currentBranch, gitStamp, isEnvFile, readIgnores } from './git.mjs'
 
 const CHUNK = 700 * 1024
 const MAX_ENTRIES = 2000
 const TIME_LIMIT = 8000
 const ROOTS_TTL = 10_000
 const MAX_WATCHED = 300
+const MAX_CHANGES = 3000
 const HEAVY = new Set(['node_modules', '.git', 'dist', 'build', 'target', 'out',
   '.next', '.gradle', '.venv', 'venv', '__pycache__', '.idea', 'coverage'])
 const SECRET = /(^\.env(\..+)?$)|(\.(pem|key|p12|pfx|jks|keystore)$)|(^id_(rsa|ed25519|ecdsa)$)/i
@@ -102,7 +104,7 @@ export default function activate(orca) {
       const dir = info ? info.isDirectory() : d.isDirectory()
       return {
         name: d.name, dir, size: info?.size ?? 0, mtime: info?.mtimeMs ?? 0,
-        heavy: dir && HEAVY.has(d.name),
+        heavy: dir && HEAVY.has(d.name), env: !dir && isEnvFile(d.name),
         // Git coi symlink là file, nên dùng loại của chính mục này chứ không phải đích của nó.
         ...(d.name === '.git' ? null : git?.of({ name: d.name, dir: d.isDirectory() }))
       }
@@ -119,6 +121,18 @@ export default function activate(orca) {
     const versions = await Promise.all(dirs.map((rel) =>
       resolveInside(root, rel).then(({ real }) => versionOf(real)).catch(() => null)))
     return { branch: await currentBranch(base) ?? (await findRoot(root)).branch, versions }
+  })
+
+  // File chưa commit, null nếu không phải repo GitHub.
+  orca.panels.handle('changes', async ({ root }, { signal }) => {
+    const { real } = await resolveInside(root)
+    const changes = await readChanges(real, signal)
+    if (!changes) return { changes: null, truncated: false }
+    const lists = Object.entries(changes)
+    return {
+      changes: Object.fromEntries(lists.map(([kind, names]) => [kind, names.slice(0, MAX_CHANGES)])),
+      truncated: lists.some(([, names]) => names.length > MAX_CHANGES)
+    }
   })
 
   orca.panels.handle('stat', async ({ root, rel }) => {

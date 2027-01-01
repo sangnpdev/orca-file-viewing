@@ -17,6 +17,8 @@ let focused = null // id workspace đang mở trong Orca
 let pinned = saved.get('pinned') // id người dùng tự chọn; null là tự theo workspace đang mở
 let openDirs = new Set()
 const dirVersions = new Map() // rel -> phiên bản lúc đọc, để biết thư mục nào đã đổi
+let changes = null // file chưa commit: { text, modified, added, touched }, null nếu không phải repo GitHub
+let nextScan = 0 // thời điểm được quét file chưa commit lần tới
 let file = null // { rel, mtime, size, revealed, state, copyText }
 let loading = null // AbortController của lần tải gần nhất
 let shown = null // AbortController của nội dung đang hiện
@@ -36,6 +38,8 @@ const picker = h('select', {
 })
 const tree = h('ul', { className: 'tree' })
 const results = h('div', { className: 'results', hidden: true })
+const gitNote = h('div', { role: 'status' })
+const rowInfo = new WeakMap() // dòng trong cây -> tham số của showGit
 
 // Giữ lại các dòng cũ khi tải lại, nên nhánh đang mở và vị trí cuộn không mất.
 async function fillDir(ul, rel) {
@@ -50,7 +54,9 @@ async function fillDir(ul, rel) {
       const path = rel ? `${rel}/${entry.name}` : entry.name
       const li = old.get(key) ?? h('li', {}, treeNode(entry, path))
       li.dataset.key = key
-      showIgnore(li.querySelector('summary, .file'), entry, path, { git, inherited })
+      const row = li.querySelector('summary, .file')
+      rowInfo.set(row, [entry, path, { git, inherited }])
+      showGit(row)
       return li
     })
     if (truncated) items.push(h('li', {}, note('Chỉ hiện 2.000 mục đầu.')))
@@ -67,16 +73,75 @@ async function fillDir(ul, rel) {
 }
 
 // Mờ: bị ignore. Nhãn cảnh báo: khớp .gitignore nhưng Git vẫn theo dõi, nên .gitignore không có tác dụng.
-function showIgnore(row, { name, dir, heavy, rule, tracked }, rel, { git, inherited }) {
+function showGit(row) {
+  const [{ name, dir, heavy, env, rule, tracked }, rel, { git, inherited }] = rowInfo.get(row)
   const conflict = Boolean(rule && tracked)
   row.classList.toggle('dim', name === '.git' || (rule ? !tracked : heavy && !git))
-  row.querySelector('.badge')?.remove()
+  row.querySelectorAll('.badge').forEach((el) => el.remove())
   row.title = !rule ? rel
     : conflict ? `${rel}\nKhớp ${rule}\nnhưng Git vẫn theo dõi ${dir ? 'file bên trong' : 'file này'} vì đã được add trước đó, nên không bị ignore.`
       : `${rel}\nBị ignore bởi ${rule}`
+  const change = rule && !tracked ? null : changeOf(rel, dir)
+  if (change) {
+    row.title += `\n${change.title}`
+    row.prepend(h('span', { className: `badge ${change.kind}` }, change.text))
+  }
+  if (env && git && !rule) {
+    row.title += tracked
+      ? '\nFile .env này đang được Git theo dõi. Thêm vào .gitignore, chạy git rm --cached, và đổi các khóa bên trong nếu đã push.'
+      : '\nFile .env này chưa bị ignore nên có thể bị commit nhầm. Thêm vào .gitignore.'
+    row.prepend(h('span', { className: 'badge exposed' }, '⚠ chưa ignore'))
+  }
   // Bên trong thư mục đã bị ignore thì không lặp lại nhãn ở từng mục.
   if (!conflict && (!rule || inherited)) return
   row.prepend(h('span', { className: conflict ? 'badge conflict' : 'badge' }, conflict ? '⚠ vẫn theo dõi' : 'ignore'))
+}
+
+const parentsOf = (rel) => rel.split('/').slice(0, -1).map((_part, i, all) => all.slice(0, i + 1).join('/'))
+
+function changeOf(rel, dir) {
+  if (!changes) return null
+  if (!dir && changes.modified.has(rel)) return { kind: 'modified', text: 'sửa', title: 'Đã sửa, chưa commit' }
+  if (changes.added.has(dir ? `${rel}/` : rel) || parentsOf(rel).some((p) => changes.added.has(`${p}/`))) {
+    return { kind: 'added', text: 'mới', title: 'Mới thêm, chưa commit' }
+  }
+  return dir && changes.touched.has(rel) ? { kind: 'modified', text: '●', title: 'Có thay đổi chưa commit bên trong' } : null
+}
+
+// Quét cả repo nên chạy riêng với checkTree, và repo càng lâu thì càng thưa.
+async function checkChanges() {
+  if (!root || Date.now() < nextScan) return
+  const mine = root
+  const start = Date.now()
+  nextScan = Infinity
+  let next = null
+  let message = ''
+  let warning = ''
+  try {
+    const answer = await request('changes', { root })
+    if (answer.changes) {
+      const { modified, added, deleted, exposed } = answer.changes
+      if (exposed.length) {
+        warning = `⚠ ${exposed.length} file .env có thể lộ lên GitHub vì chưa được ignore hoặc Git vẫn theo dõi: ${exposed.slice(0, 3).join(', ')}${exposed.length > 3 ? '…' : ''}`
+      }
+      next = {
+        text: JSON.stringify(answer.changes), modified: new Set(modified), added: new Set(added),
+        touched: new Set([...modified, ...added, ...deleted].flatMap((p) => parentsOf(p.replace(/\/$/, ''))))
+      }
+    }
+    if (answer.truncated) message = 'Quá nhiều file chưa commit, chỉ đánh dấu một phần.'
+  } catch (error) {
+    message = `Không xem được file chưa commit. (${error.message})`
+  }
+  if (mine !== root) return
+  nextScan = Date.now() + Math.max(1500, 10 * (Date.now() - start))
+  if (gitNote.textContent !== warning + message) {
+    gitNote.replaceChildren(...[warning, message].filter(Boolean).map((text) => note(text)))
+    if (warning) gitNote.firstChild.classList.add('exposed')
+  }
+  if (changes?.text === next?.text) return
+  changes = next
+  for (const row of tree.querySelectorAll('summary, .file')) showGit(row)
 }
 
 function treeNode(entry, rel) {
@@ -141,18 +206,23 @@ async function selectRoot(id) {
   saved.set('root', id)
   openDirs = new Set(dirs)
   dirVersions.clear()
+  changes = null
+  nextScan = 0
+  gitNote.replaceChildren()
   openTab.hidden = after.kind !== 'workspace'
   showPicker()
   tree.replaceChildren(h('li', {}, note('Đang tải…')))
   runSearch()
   if (carried) openFile(carried.rel, carried)
   else if (last?.file) openFile(last.file)
+  checkChanges()
   await fillDir(tree, '')
 }
 
 function showNoRoot(text) {
   if (root) saveRoot()
   root = null
+  gitNote.replaceChildren()
   closeFile()
   showPicker()
   runSearch()
@@ -410,7 +480,9 @@ async function checkTree() {
 }
 
 setInterval(async () => {
-  if (checking || document.hidden) return
+  if (document.hidden) return
+  checkChanges()
+  if (checking) return
   checking = true
   try { await Promise.all([checkFile(), checkTree()]) } catch { /* lần sau thử lại */ } finally { checking = false }
 }, 2000)
@@ -445,7 +517,7 @@ splitter.onkeydown = (e) => {
 const sidebar = h('nav', { className: 'sidebar', label: 'File' },
   h('div', { className: 'bar' }, picker, button('⟳', reloadRoots, 'Tải lại')),
   h('div', { className: 'bar' }, query, ...modes, caseToggle),
-  h('div', { className: 'scroll' }, tree, results))
+  h('div', { className: 'scroll' }, gitNote, tree, results))
 document.getElementById('root').append(sidebar, splitter, viewer)
 const width = saved.get('width')
 if (width) document.body.style.setProperty('--tree-width', `${width}px`)

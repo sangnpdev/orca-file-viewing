@@ -77,7 +77,9 @@ option { background: var(--bg); color: var(--fg); }
 .tree [open] > summary::before { content: '▾'; }
 .dim { opacity: 0.55; }
 .badge { float: right; margin-left: 8px; font-size: 11px; color: var(--muted); }
-.badge.conflict { color: var(--hl-type); }
+.badge.conflict, .badge.modified { color: var(--hl-type); }
+.badge.exposed, .note.exposed { color: var(--hl-keyword); overflow-wrap: anywhere; }
+.badge.added { color: var(--hl-string); }
 .results .file { padding-left: 12px; }
 .group { padding: 6px 12px 0; font-weight: 600; overflow-wrap: anywhere; }
 .secret, .password { padding: 24px 12px; text-align: center; }
