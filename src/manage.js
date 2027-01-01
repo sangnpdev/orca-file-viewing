@@ -105,9 +105,9 @@ export function manageFiles({ box, tree, status, rootId, refresh, moved }) {
     })
   }
 
-  const copy = (rel) => run(async () => {
+  const copy = (rel, text = `Đã chép ${baseName(rel)}. Dán được vào Explorer, trình duyệt hoặc thư mục khác.`) => run(async () => {
     await request('copy', { root: rootId(), rel }, SLOW)
-    say(`Đã chép ${baseName(rel)}. Dán được vào Explorer, Zalo hoặc thư mục khác.`)
+    say(text)
   })
 
   const paste = (dir, files = []) => run(async () => {
@@ -229,6 +229,7 @@ export function manageFiles({ box, tree, status, rootId, refresh, moved }) {
 
   let marked = null
   let opening = 0
+  let leftAt = 0 // lúc con trỏ rời panel khi đang kéo, 0 nếu còn ở trong
   function mark(dir) {
     if (marked === dir) return
     clearTimeout(opening)
@@ -249,10 +250,23 @@ export function manageFiles({ box, tree, status, rootId, refresh, moved }) {
     const row = rowAt(e.target)
     if (!row) return
     dragging = relOf(row)
+    leftAt = 0
     e.dataTransfer.effectAllowed = 'copyMove'
-    e.dataTransfer.setData('text/plain', dragging)
+    // Không dùng text/plain: app khác sẽ nhận tên file như một đoạn chữ.
+    e.dataTransfer.setData('application/x-file-viewer', dragging)
   })
-  box.addEventListener('dragend', () => { dragging = null; mark(null) })
+  // Orca không cho plugin thả file ra app khác, nên chép sẵn để người dùng dán.
+  document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) leftAt = Date.now() })
+  document.addEventListener('dragover', () => { leftAt = 0 }, true)
+  box.addEventListener('dragend', () => {
+    const rel = dragging
+    dragging = null
+    mark(null)
+    // Thả trượt ngay trong panel cũng phát dragleave, nhưng sát với dragend.
+    if (rel !== null && leftAt && Date.now() - leftAt > 150) {
+      copy(rel, `Orca không cho thả file ra ngoài, nên ${baseName(rel)} đã được chép sẵn. Bấm Ctrl+V ở app kia để dán.`)
+    }
+  })
   box.addEventListener('dragleave', (e) => { if (!box.contains(e.relatedTarget)) mark(null) })
   box.addEventListener('dragover', (e) => {
     if (!rootId() || tree.hidden || (dragging === null && !outside(e))) return

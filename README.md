@@ -50,7 +50,7 @@ Ngoài ra:
 - Hoàn tác việc tạo, dán hay chép vào sẽ đưa file đó vào Thùng rác. Đóng panel là mất danh sách hoàn tác.
 - Chuyển hay đổi tên file không tự sửa các `import` trỏ tới nó.
 - Không thay đổi được gì bên trong `.git`.
-- Không kéo thẳng file từ panel ra ngoài Orca được, vì Orca chặn plugin tải file xuống. Kéo thư mục từ ngoài vào cũng chưa được; hãy dùng `Ctrl+C`, `Ctrl+V`.
+- Orca không cho plugin thả file ra app khác. Khi bạn kéo file ra khỏi panel rồi thả, plugin chép sẵn file đó vào clipboard; bấm `Ctrl+V` ở app kia để dán. Kéo thư mục từ ngoài vào cũng chưa được; hãy dùng `Ctrl+C`, `Ctrl+V`.
 - Xóa, `Ctrl+C` và hoàn tác việc xóa, tạo, dán mới chỉ có trên Windows.
 
 ## Trạng thái Git trong cây thư mục
