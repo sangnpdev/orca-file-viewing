@@ -110,13 +110,13 @@ test('watch: nhánh theo git checkout, cả worktree phụ, và mtime thư mục
   git('-C', repo, 'commit', '-q', '--allow-empty', '-m', 'x')
   const before = await ask('watch', { root: 'w1', dirs: ['', 'src', 'mất', '../'] })
   assert.equal(before.branch, 'main')
-  assert.deepEqual(before.times.map((t) => t === null), [false, false, true, true])
-  assert.equal(before.times[1], (await ask('list', { root: 'w1', rel: 'src' })).mtime)
+  assert.deepEqual(before.versions.map((t) => t === null), [false, false, true, true])
+  assert.equal(before.versions[1], (await ask('list', { root: 'w1', rel: 'src' })).version)
   git('-C', repo, 'checkout', '-q', '-b', 'tính-năng/b')
   await fs.writeFile(path.join(repo, 'src', 'mới.js'), '')
   const after = await ask('watch', { root: 'w1', dirs: ['', 'src'] })
   assert.equal(after.branch, 'tính-năng/b')
-  assert.notEqual(after.times[1], before.times[1])
+  assert.notEqual(after.versions[1], before.versions[1])
   git('-C', repo, 'checkout', '-q', '--detach')
   assert.match((await ask('watch', { root: 'w1', dirs: [] })).branch, /^[\da-f]{7}$/)
 
@@ -131,7 +131,9 @@ test('watch: nhánh theo git checkout, cả worktree phụ, và mtime thư mục
 })
 
 test('worker chỉ import fs và path', async () => {
-  const source = await fs.readFile(new URL('../worker.mjs', import.meta.url), 'utf8')
-  assert.deepEqual([...source.matchAll(/from '([^']+)'/g)].map((m) => m[1]), ['node:fs/promises', 'node:path'])
-  assert.doesNotMatch(source, /import\(|require\(|fetch\(|writeFile|appendFile|\.rm\(|unlink/)
+  for (const [file, imports] of [['worker.mjs', ['node:fs/promises', 'node:path', './git.mjs']], ['git.mjs', ['node:fs/promises', 'node:path']]]) {
+    const source = await fs.readFile(new URL(`../${file}`, import.meta.url), 'utf8')
+    assert.deepEqual([...source.matchAll(/from '([^']+)'/g)].map((m) => m[1]), imports)
+    assert.doesNotMatch(source, /import\(|require\(|fetch\(|writeFile|appendFile|\.rm\(|unlink/)
+  }
 })

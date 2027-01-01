@@ -75,7 +75,9 @@ option { background: var(--bg); color: var(--fg); }
 .tree summary:hover, .file:hover, .file[aria-current] { background: var(--hover); }
 .tree summary::before { content: '▸'; position: absolute; left: 7px; color: var(--muted); }
 .tree [open] > summary::before { content: '▾'; }
-.heavy > summary { opacity: 0.6; }
+.dim { opacity: 0.55; }
+.badge { float: right; margin-left: 8px; font-size: 11px; color: var(--muted); }
+.badge.conflict { color: var(--hl-type); }
 .results .file { padding-left: 12px; }
 .group { padding: 6px 12px 0; font-weight: 600; overflow-wrap: anywhere; }
 .secret, .password { padding: 24px 12px; text-align: center; }

@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { currentBranch, gitStamp, readIgnores } from './git.mjs'
 
 const CHUNK = 700 * 1024
 const MAX_ENTRIES = 2000
@@ -17,28 +18,8 @@ const isOutside = (base, target) => {
   return back === '..' || back.startsWith('..' + path.sep) || path.isAbsolute(back)
 }
 
-const isUnc = (p) => /^[\\/]{2}/.test(p)
-
-// Nhánh đang checkout, đọc thẳng từ .git/HEAD nên đúng ngay sau `git checkout`. null nếu không phải gốc của repo.
-async function currentBranch(folder) {
-  try {
-    let git = path.join(folder, '.git')
-    if (!(await fs.stat(git)).isDirectory()) {
-      // Worktree phụ: .git là file "gitdir: <đường dẫn>".
-      const target = (await fs.readFile(git, 'utf8')).match(/^gitdir: (.+)/)?.[1].trim()
-      if (!target) return null
-      git = path.resolve(folder, target)
-      // Repo lạ có thể trỏ gitdir tới \\host\share để mở kết nối mạng.
-      if (isUnc(git) && !isUnc(folder)) return null
-    }
-    const head = (await fs.readFile(path.join(git, 'HEAD'), 'utf8')).trim()
-    const branch = head.match(/^ref: refs\/heads\/(.+)$/)?.[1]
-    if (branch) return branch === '.invalid' ? null : branch
-    return /^[\da-f]{40,64}$/.test(head) ? head.slice(0, 7) : null
-  } catch {
-    return null
-  }
-}
+// Đổi khi thư mục thêm bớt mục, hoặc khi .gitignore hay danh sách file được theo dõi đổi.
+const versionOf = async (dir) => `${(await fs.stat(dir)).mtimeMs}|${await gitStamp(dir)}`
 
 export default function activate(orca) {
   let cached = null
@@ -113,28 +94,31 @@ export default function activate(orca) {
   orca.panels.handle('list', async ({ root, rel }) => {
     const { real } = await resolveInside(root, rel)
     // Lấy trước khi đọc, để thay đổi xảy ra giữa chừng vẫn được `watch` phát hiện.
-    const { mtimeMs: mtime } = await fs.stat(real)
+    const version = await versionOf(real)
+    const git = await readIgnores(real).catch(() => null)
     const all = await fs.readdir(real, { withFileTypes: true })
     const entries = await Promise.all(all.slice(0, MAX_ENTRIES).map(async (d) => {
       const info = await fs.stat(path.join(real, d.name)).catch(() => null)
       const dir = info ? info.isDirectory() : d.isDirectory()
       return {
         name: d.name, dir, size: info?.size ?? 0, mtime: info?.mtimeMs ?? 0,
-        heavy: dir && HEAVY.has(d.name)
+        heavy: dir && HEAVY.has(d.name),
+        // Git coi symlink là file, nên dùng loại của chính mục này chứ không phải đích của nó.
+        ...(d.name === '.git' ? null : git?.of({ name: d.name, dir: d.isDirectory() }))
       }
     }))
     entries.sort((a, b) => b.dir - a.dir ||
       a.name.localeCompare(b.name, undefined, { numeric: true }))
-    return { entries, mtime, truncated: all.length > MAX_ENTRIES }
+    return { entries, version, git: Boolean(git), inherited: git?.inherited ?? false, truncated: all.length > MAX_ENTRIES }
   })
 
-  // Panel gọi định kỳ: nhánh hiện tại và mtime của các thư mục đang mở (null nếu không còn).
+  // Panel gọi định kỳ: nhánh hiện tại và phiên bản của các thư mục đang mở (null nếu không còn).
   orca.panels.handle('watch', async ({ root, dirs }) => {
     if (!Array.isArray(dirs) || dirs.length > MAX_WATCHED) throw fail('invalid_params', 'dirs không hợp lệ')
     const { base } = await resolveInside(root)
-    const times = await Promise.all(dirs.map((rel) =>
-      resolveInside(root, rel).then(({ real }) => fs.stat(real)).then((info) => info.mtimeMs, () => null)))
-    return { branch: await currentBranch(base) ?? (await findRoot(root)).branch, times }
+    const versions = await Promise.all(dirs.map((rel) =>
+      resolveInside(root, rel).then(({ real }) => versionOf(real)).catch(() => null)))
+    return { branch: await currentBranch(base) ?? (await findRoot(root)).branch, versions }
   })
 
   orca.panels.handle('stat', async ({ root, rel }) => {

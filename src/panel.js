@@ -16,7 +16,7 @@ let root = null // id của thư mục gốc đang hiện
 let focused = null // id workspace đang mở trong Orca
 let pinned = saved.get('pinned') // id người dùng tự chọn; null là tự theo workspace đang mở
 let openDirs = new Set()
-const dirTimes = new Map() // rel -> mtime lúc đọc, để biết thư mục nào đã đổi
+const dirVersions = new Map() // rel -> phiên bản lúc đọc, để biết thư mục nào đã đổi
 let file = null // { rel, mtime, size, revealed, state, copyText }
 let loading = null // AbortController của lần tải gần nhất
 let shown = null // AbortController của nội dung đang hiện
@@ -41,15 +41,16 @@ const results = h('div', { className: 'results', hidden: true })
 async function fillDir(ul, rel) {
   const mine = root
   try {
-    const { entries, mtime, truncated } = await request('list', { root, rel })
+    const { entries, version, git, inherited, truncated } = await request('list', { root, rel })
     if (mine !== root) return
-    dirTimes.set(rel, mtime)
+    dirVersions.set(rel, version)
     const old = new Map([...ul.children].filter((li) => li.dataset.key).map((li) => [li.dataset.key, li]))
     const items = entries.map((entry) => {
       const key = `${entry.dir ? 'd' : 'f'}:${entry.name}`
-      if (old.has(key)) return old.get(key)
-      const li = h('li', {}, treeNode(entry, rel ? `${rel}/${entry.name}` : entry.name))
+      const path = rel ? `${rel}/${entry.name}` : entry.name
+      const li = old.get(key) ?? h('li', {}, treeNode(entry, path))
       li.dataset.key = key
+      showIgnore(li.querySelector('summary, .file'), entry, path, { git, inherited })
       return li
     })
     if (truncated) items.push(h('li', {}, note('Chỉ hiện 2.000 mục đầu.')))
@@ -60,16 +61,29 @@ async function fillDir(ul, rel) {
     markCurrent()
   } catch (error) {
     if (mine !== root) return
-    dirTimes.delete(rel)
+    dirVersions.delete(rel)
     ul.replaceChildren(h('li', {}, note(`Không đọc được thư mục. (${error.message})`)))
   }
+}
+
+// Mờ: bị ignore. Nhãn cảnh báo: khớp .gitignore nhưng Git vẫn theo dõi, nên .gitignore không có tác dụng.
+function showIgnore(row, { name, dir, heavy, rule, tracked }, rel, { git, inherited }) {
+  const conflict = Boolean(rule && tracked)
+  row.classList.toggle('dim', name === '.git' || (rule ? !tracked : heavy && !git))
+  row.querySelector('.badge')?.remove()
+  row.title = !rule ? rel
+    : conflict ? `${rel}\nKhớp ${rule}\nnhưng Git vẫn theo dõi ${dir ? 'file bên trong' : 'file này'} vì đã được add trước đó, nên không bị ignore.`
+      : `${rel}\nBị ignore bởi ${rule}`
+  // Bên trong thư mục đã bị ignore thì không lặp lại nhãn ở từng mục.
+  if (!conflict && (!rule || inherited)) return
+  row.prepend(h('span', { className: conflict ? 'badge conflict' : 'badge' }, conflict ? '⚠ vẫn theo dõi' : 'ignore'))
 }
 
 function treeNode(entry, rel) {
   if (!entry.dir) return fileButton(rel, entry.name)
   const children = h('ul')
   const img = icon(rel, true, openDirs.has(rel))
-  const details = h('details', { className: entry.heavy ? 'heavy' : '' }, h('summary', { title: entry.name }, img, entry.name), children)
+  const details = h('details', {}, h('summary', {}, img, entry.name), children)
   details.dataset.dir = rel
   // Gán open bên dưới cũng phát sự kiện toggle, nên thư mục đã mở lần trước tự tải lại.
   details.ontoggle = () => {
@@ -126,7 +140,7 @@ async function selectRoot(id) {
   root = id
   saved.set('root', id)
   openDirs = new Set(dirs)
-  dirTimes.clear()
+  dirVersions.clear()
   openTab.hidden = after.kind !== 'workspace'
   showPicker()
   tree.replaceChildren(h('li', {}, note('Đang tải…')))
@@ -378,10 +392,10 @@ async function checkFile() {
 
 // `git checkout`, bot tạo hay xóa file: chỉ đọc lại những thư mục đã đổi.
 async function checkTree() {
-  if (!root || !dirTimes.has('')) return
+  if (!root || !dirVersions.has('')) return
   const mine = root
   const lists = openLists().slice(0, 300)
-  const { branch, times } = await request('watch', { root, dirs: lists.map(([, rel]) => rel) })
+  const { branch, versions } = await request('watch', { root, dirs: lists.map(([, rel]) => rel) })
   if (mine !== root) return
   const current = rootOf(root)
   if (current.branch !== branch) {
@@ -391,7 +405,7 @@ async function checkTree() {
   }
   lists.forEach(([ul, rel], i) => {
     // null: thư mục đã mất, thư mục cha cũng đổi nên sẽ tự gỡ nó khỏi cây.
-    if (times[i] !== null && times[i] !== dirTimes.get(rel)) fillDir(ul, rel)
+    if (versions[i] !== null && versions[i] !== dirVersions.get(rel)) fillDir(ul, rel)
   })
 }
 

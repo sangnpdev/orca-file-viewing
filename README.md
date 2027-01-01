@@ -27,6 +27,7 @@ Ngoài ra:
 
 - Tự theo workspace đang mở trong Orca. Chuyển nhánh bằng `git checkout` thì cây thư mục và file đang xem tự đổi theo. Muốn giữ cố định một thư mục thì chọn nó trong danh sách ở đầu panel.
 - Icon theo loại file và tên thư mục, giống VSCode.
+- File và thư mục bị `.gitignore` hiện mờ kèm nhãn `ignore`; rê chuột để xem dòng nào trong `.gitignore` gây ra. Nhãn `⚠ vẫn theo dõi` nghĩa là khớp `.gitignore` nhưng Git vẫn theo dõi vì đã được add từ trước.
 - Tìm theo tên file hoặc trong nội dung cả workspace; `Ctrl/Cmd+F` để tìm trong file đang mở.
 - File đang mở và cây thư mục tự tải lại khi có thay đổi trên ổ đĩa.
 - `.env` và file khóa bị che cho tới khi bấm "Hiện".
@@ -53,7 +54,7 @@ Vào **Settings → Plugins → File Viewer → Thư mục thêm**, mỗi dòng 
 | `workspace:write` | Nút "Mở trong tab": mở file và chuyển tới workspace chứa nó |
 | `settings:own` | Đọc "Thư mục thêm" |
 
-Plugin có một worker Node chạy với quyền user của bạn; Orca không sandbox worker. [`worker.mjs`](worker.mjs) chỉ import `node:fs/promises` và `node:path`, không có lệnh ghi file, và từ chối mọi đường dẫn nằm ngoài workspace hoặc thư mục bạn đã thêm, kể cả qua symlink.
+Plugin có một worker Node chạy với quyền user của bạn; Orca không sandbox worker. [`worker.mjs`](worker.mjs) và [`git.mjs`](git.mjs) chỉ dùng `node:fs/promises` và `node:path`, không chạy lệnh, không ghi file. Ngoài các thư mục được phép, plugin chỉ tự đọc thông tin Git của repo chứa chúng (`.git`, `.gitignore`, cấu hình Git của bạn) để biết nhánh và file bị ignore. Panel bị từ chối mọi đường dẫn nằm ngoài workspace hoặc thư mục bạn đã thêm, kể cả qua symlink.
 
 ## Giới hạn
 
@@ -74,6 +75,7 @@ orca plugin dev watch .
 ```
 
 - `worker.mjs`: đọc file, tìm kiếm, kiểm tra đường dẫn.
+- `git.mjs`: đọc nhánh, `.gitignore` và index trực tiếp từ file.
 - `src/panel.js`, `src/editor.js`: giao diện panel và tab Office.
 - `src/viewers/`: mỗi loại file một bộ hiển thị, được chọn trong `src/render.js`.
 
