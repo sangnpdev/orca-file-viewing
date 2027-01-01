@@ -8,6 +8,7 @@ import activate from '../worker.mjs'
 
 const handlers = {}
 const calls = []
+let context = null
 let temp
 
 const ask = (name, input) => handlers[name](input, { signal: new AbortController().signal })
@@ -42,7 +43,7 @@ before(async () => {
           }
         }
         if (method === 'settings.get') return { settings: { extraFolders: `${path.join(temp, 'outside')}\nkhong/tuyet/doi` } }
-        if (method === 'workspace.readContext') return null
+        if (method === 'workspace.readContext') return context
         return { opened: true }
       }
     }
@@ -95,6 +96,12 @@ test('open chỉ cho file trong workspace', async () => {
   const extra = (await ask('roots', {})).roots[1].id
   await assert.rejects(ask('open', { root: extra, rel: 'secret.txt' }), denied('not_permitted'))
   assert.deepEqual(await ask('open', { root: 'w1', rel: 'src/chào.js' }), { opened: true })
+  assert.deepEqual(calls.at(-1), ['workspace.open', { workspaceId: 'w1' }])
+  context = { workspaceId: 'w1' }
+  calls.length = 0
+  await ask('open', { root: 'w1', rel: 'src/chào.js' })
+  context = null
+  assert.ok(!calls.some(([method]) => method === 'workspace.open'))
 })
 
 test('watch: nhánh theo git checkout, cả worktree phụ, và mtime thư mục', async () => {

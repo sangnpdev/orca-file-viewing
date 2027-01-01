@@ -25,5 +25,8 @@ node_modules/
 Thumbs.db
 Desktop.ini
 
+# Ảnh gốc 3,9 MB, bản dùng cho plugin là assets/icon.png
+app_icon.png
+
 # Bản nháp nội bộ
 orca-file-viewer-spec.md

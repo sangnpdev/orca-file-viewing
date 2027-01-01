@@ -242,8 +242,15 @@ const copyContent = button('Chép nội dung', () => copy(file.copyText()))
 const openTab = button('Mở trong tab', async () => {
   try { await request('open', { root, rel: file.rel }) } catch (error) { status.textContent = `Không mở được tab: ${error.message}` }
 })
+// Chỉ hiện khi panel đủ rộng để chia đôi; panel hẹp vốn đã hiện từng khung một.
+const setFull = (on) => { document.body.classList.toggle('full', on); saved.set('full', on) }
+const fullToggle = toggle('⛶', Boolean(saved.get('full')), setFull)
+fullToggle.classList.add('full-toggle')
+fullToggle.title = 'Ẩn cây thư mục'
+fullToggle.setAttribute('aria-label', 'Ẩn cây thư mục')
+setFull(Boolean(saved.get('full')))
 const header = h('header', { className: 'bar' },
-  button('←', closeFile, 'Quay lại danh sách file'), pathLabel, status,
+  button('←', closeFile, 'Quay lại danh sách file'), fullToggle, pathLabel, status,
   button('Chép đường dẫn', () => copy(file.rel)), copyContent, openTab)
 const viewer = h('main', { className: 'viewer' }, header, find.bar, content)
 

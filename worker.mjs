@@ -231,6 +231,11 @@ export default function activate(orca) {
     if (found.root.kind !== 'workspace') {
       throw fail('not_permitted', 'Chỉ mở được file trong workspace')
     }
-    return orca.host.call('editor.open', { workspaceId: found.root.id, path: rel })
+    const workspaceId = found.root.id
+    await orca.host.call('editor.open', { workspaceId, path: rel })
+    // Orca mở tab trong workspace chứa file mà không chuyển màn hình tới đó, nên ở group chat sẽ không thấy gì.
+    const context = await orca.host.call('workspace.readContext', {})
+    if (context?.workspaceId !== workspaceId) await orca.host.call('workspace.open', { workspaceId })
+    return { opened: true }
   })
 }

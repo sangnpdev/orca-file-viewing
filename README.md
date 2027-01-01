@@ -1,3 +1,5 @@
+<img src="assets/icon.png" alt="" width="128" />
+
 # File Viewer cho Orca
 
 Plugin cho [Orca](https://github.com/stablyai/orca) để duyệt thư mục và xem file ngay trong panel bên phải. Chỉ đọc, chạy offline, không gửi dữ liệu đi đâu.
@@ -27,7 +29,8 @@ Ngoài ra:
 - Tìm theo tên file hoặc trong nội dung cả workspace; `Ctrl/Cmd+F` để tìm trong file đang mở.
 - File đang mở và cây thư mục tự tải lại khi có thay đổi trên ổ đĩa.
 - `.env` và file khóa bị che cho tới khi bấm "Hiện".
-- `.docx` và `.xlsx` mở được trong tab lớn của Orca.
+- Nút ⛶ ẩn cây thư mục để file chiếm hết panel.
+- "Mở trong tab" mở file trong tab lớn và chuyển Orca tới workspace chứa file đó. `.docx` và `.xlsx` dùng cùng bộ hiển thị với panel.
 
 ## Cài đặt
 
@@ -46,7 +49,7 @@ Vào **Settings → Plugins → File Viewer → Thư mục thêm**, mỗi dòng 
 | Quyền | Dùng để |
 |---|---|
 | `workspace:read` | Lấy danh sách workspace và đường dẫn |
-| `workspace:write` | Nút "Mở trong tab" |
+| `workspace:write` | Nút "Mở trong tab": mở file và chuyển tới workspace chứa nó |
 | `settings:own` | Đọc "Thư mục thêm" |
 
 Plugin có một worker Node chạy với quyền user của bạn; Orca không sandbox worker. [`worker.mjs`](worker.mjs) chỉ import `node:fs/promises` và `node:path`, không có lệnh ghi file, và từ chối mọi đường dẫn nằm ngoài workspace hoặc thư mục bạn đã thêm, kể cả qua symlink.
