@@ -4,7 +4,7 @@
   "execution": "trusted-worker",
   "id": "file-viewer",
   "name": "File Viewer",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "icon": "assets/icon.png",
   "description": "Duyệt và xem code, PDF, Word, Excel, CSV, ảnh. Kéo thả, đổi tên, tạo và xóa file. Không dùng mạng.",
   "engines": { "orca": ">=1.4.291" },
