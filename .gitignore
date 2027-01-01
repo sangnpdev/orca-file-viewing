@@ -1,0 +1,29 @@
+# dist/ và vendor/ KHÔNG nằm ở đây: Orca cài plugin thẳng từ Git và không chạy build.
+
+# Thư viện
+node_modules/
+
+# Công cụ tạo ra trên từng máy
+.orca/
+.serena/
+.claude/settings.local.json
+.vscode/
+.idea/
+
+# Bí mật
+.env
+.env.*
+!.env.example
+
+# Log và file tạm
+*.log
+*.tmp
+*.tgz
+
+# Hệ điều hành
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Bản nháp nội bộ
+orca-file-viewer-spec.md

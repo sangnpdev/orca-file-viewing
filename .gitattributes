@@ -1,0 +1,3 @@
+# Kết quả build được commit để cài plugin từ Git URL. Không đổi ký tự xuống dòng của chúng.
+dist/** -text linguist-generated
+vendor/** -text linguist-vendored

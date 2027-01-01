@@ -1,0 +1,24 @@
+{
+  "name": "orca-file-viewer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "dependencies": {
+    "docx-preview": "0.4.1",
+    "dompurify": "3.5.3",
+    "highlight.js": "11.13.0",
+    "jszip": "3.10.2",
+    "marked": "18.4.5",
+    "pdfjs-dist": "6.5.438"
+  }
+}

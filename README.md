@@ -1,0 +1,79 @@
+# File Viewer cho Orca
+
+Plugin cho [Orca](https://github.com/stablyai/orca) để duyệt thư mục và xem file ngay trong panel bên phải. Chỉ đọc, chạy offline, không gửi dữ liệu đi đâu.
+
+Cần Orca desktop từ 1.4.291.
+
+## Xem được gì
+
+| Loại | Đuôi file | Có gì |
+|---|---|---|
+| Code, text | hầu hết ngôn ngữ | Tô màu, số dòng, nhảy tới dòng, đổi bảng mã |
+| JSON | `.json` `.jsonc` | Nút định dạng |
+| Markdown | `.md` `.mdx` | Bản đẹp và source, ảnh và link tương đối |
+| PDF | `.pdf` | Zoom, chọn chữ, tìm trong cả tài liệu, mở file có mật khẩu |
+| Word | `.docx` | Bảng, ảnh, tiêu đề |
+| Excel | `.xlsx` | Nhiều sheet, ngày tháng, phần trăm, ô gộp |
+| CSV | `.csv` `.tsv` | Lọc, sắp xếp |
+| Notebook | `.ipynb` | Code, Markdown, output chữ và ảnh |
+| Ảnh | `.png` `.jpg` `.gif` `.webp` `.svg` `.ico` `.bmp` `.avif` | Zoom, kích thước |
+| Audio, video | `.mp3` `.wav` `.ogg` `.m4a` `.flac` `.mp4` `.webm` | Phát trực tiếp |
+| File nén | `.zip` `.jar` `.war` | Danh sách nội dung |
+| File nhị phân khác | | Hex 4 KB đầu |
+
+Ngoài ra:
+
+- Tìm theo tên file hoặc trong nội dung cả workspace; `Ctrl/Cmd+F` để tìm trong file đang mở.
+- File đang mở tự tải lại khi có thay đổi trên ổ đĩa.
+- `.env` và file khóa bị che cho tới khi bấm "Hiện".
+- `.docx` và `.xlsx` mở được trong tab lớn của Orca.
+
+## Cài đặt
+
+```sh
+orca plugin install sangnpdev/orca-file-viewing
+```
+
+Orca liệt kê các quyền plugin cần và in ra lệnh kèm `--approve <fingerprint>` để bạn duyệt. Nếu Orca báo hệ thống plugin đang tắt, bật ở **Settings → Plugins → Turn on plugins**.
+
+### Xem thư mục ngoài workspace
+
+Vào **Settings → Plugins → File Viewer → Thư mục thêm**, mỗi dòng một đường dẫn tuyệt đối. Thư mục trong WSL dùng dạng `\\wsl.localhost\Ubuntu\home\ten\du-an`.
+
+## Quyền và bảo mật
+
+| Quyền | Dùng để |
+|---|---|
+| `workspace:read` | Lấy danh sách workspace và đường dẫn |
+| `workspace:write` | Nút "Mở trong tab" |
+| `settings:own` | Đọc "Thư mục thêm" |
+
+Plugin có một worker Node chạy với quyền user của bạn; Orca không sandbox worker. [`worker.mjs`](worker.mjs) chỉ import `node:fs/promises` và `node:path`, không có lệnh ghi file, và từ chối mọi đường dẫn nằm ngoài workspace hoặc thư mục bạn đã thêm, kể cả qua symlink.
+
+## Giới hạn
+
+- Không đọc được workspace trên SSH hoặc máy ghép nối từ xa.
+- Không hỗ trợ `.doc` và `.xls` đời cũ.
+- File tối đa 64 MB. File text dài hơn 5 MB chỉ hiện phần đầu.
+- Tìm trong nội dung bỏ qua file trên 1 MB, file khóa và thư mục như `node_modules`. Mỗi lần tìm dừng sau 8 giây hoặc 200 kết quả.
+
+## Phát triển
+
+Cần Node 22 trở lên.
+
+```sh
+npm ci
+npm run build
+npm test
+orca plugin dev watch .
+```
+
+- `worker.mjs`: đọc file, tìm kiếm, kiểm tra đường dẫn.
+- `src/panel.js`, `src/editor.js`: giao diện panel và tab Office.
+- `src/viewers/`: mỗi loại file một bộ hiển thị, được chọn trong `src/render.js`.
+
+Sửa trong `src/` xong phải chạy `npm run build` và commit cả `dist/` lẫn `vendor/`, vì Orca cài thẳng từ Git mà không build.
+
+## Giấy phép
+
+[MIT](LICENSE). Thư viện đi kèm trong `dist/` và `vendor/` giữ giấy phép riêng của chúng.

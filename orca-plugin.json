@@ -1,0 +1,49 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "id": "file-viewer",
+  "name": "File Viewer",
+  "version": "0.1.0",
+  "description": "Duyệt và xem code, PDF, Word, Excel, CSV, ảnh. Chỉ đọc, không dùng mạng.",
+  "engines": { "orca": ">=1.4.291" },
+  "pluginApi": 1,
+  "main": "worker.mjs",
+  "contributes": {
+    "panels": [
+      {
+        "id": "files",
+        "title": "File Viewer",
+        "icon": "folder",
+        "entry": "panel.html",
+        "ui": "html",
+        "whenHidden": "keep"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "office",
+        "title": "File Viewer",
+        "extensions": [".docx", ".xlsx"],
+        "entry": "editor.html",
+        "contentKind": "bytes",
+        "frame": "isolated"
+      }
+    ],
+    "settings": [
+      {
+        "key": "extraFolders",
+        "title": "Thư mục thêm",
+        "description": "Mỗi dòng một đường dẫn tuyệt đối.",
+        "type": "string",
+        "multiline": true,
+        "default": ""
+      }
+    ]
+  },
+  "capabilities": [
+    { "kind": "workspace:read" },
+    { "kind": "workspace:write" },
+    { "kind": "settings:own" }
+  ]
+}

@@ -1,0 +1,2 @@
+import{d as r,g as i,i as p}from"./chunk-5VFETYK4.js";async function c(h,o){let n=o.bytes.subarray(0,4096),e="";for(let t=0;t<n.length;t+=16){let s=[...n.subarray(t,t+16)];e+=t.toString(16).padStart(8,"0")+"  "+s.map(a=>a.toString(16).padStart(2,"0")).join(" ").padEnd(48)+" "+s.map(a=>a>=32&&a<127?String.fromCharCode(a):".").join("")+`
+`}h.append(i(`File nh\u1ECB ph\xE2n, ${p(o.size)}.`+(o.size>4096?" Ch\u1EC9 hi\u1EC7n 4 KB \u0111\u1EA7u.":"")),r("div",{className:"scroll"},r("pre",{className:"hex"},e)))}export{c as show};
