@@ -40,7 +40,7 @@ Ngoài ra:
 | Chuyển file, thư mục trong dự án | Kéo thả trong cây. Giữ chuột trên thư mục đang đóng để mở nó |
 | Chép file từ ngoài vào | Kéo từ Explorer vào cây, tối đa 20 MB mỗi file |
 | Dán file, thư mục hoặc ảnh chụp màn hình | Chọn chỗ dán trong cây rồi bấm `Ctrl+V` |
-| Chép file, thư mục ra ngoài | Chọn nó, bấm `Ctrl+C`, rồi `Ctrl+V` ở Explorer hoặc app khác |
+| Chép file, thư mục ra ngoài | Kéo nó ra khỏi panel rồi thả, hoặc chọn nó và bấm `Ctrl+C`. Sau đó bấm `Ctrl+V` ở Explorer, trình duyệt hoặc app khác |
 | Đổi tên | `F2` |
 | Xóa | `Delete`, file vào Thùng rác của Windows |
 | Tạo file, thư mục | Nút ＋ ở đầu panel, hoặc menu chuột phải |
@@ -50,8 +50,9 @@ Ngoài ra:
 - Hoàn tác việc tạo, dán hay chép vào sẽ đưa file đó vào Thùng rác. Đóng panel là mất danh sách hoàn tác.
 - Chuyển hay đổi tên file không tự sửa các `import` trỏ tới nó.
 - Không thay đổi được gì bên trong `.git`.
-- Orca không cho plugin thả file ra app khác. Khi bạn kéo file ra khỏi panel rồi thả, plugin chép sẵn file đó vào clipboard; bấm `Ctrl+V` ở app kia để dán. Kéo thư mục từ ngoài vào cũng chưa được; hãy dùng `Ctrl+C`, `Ctrl+V`.
-- Xóa, `Ctrl+C` và hoàn tác việc xóa, tạo, dán mới chỉ có trên Windows.
+- Kéo ra ngoài vẫn cần bấm `Ctrl+V`, vì Orca không cho plugin thả thẳng file vào app khác. Plugin chỉ chép sẵn file vào clipboard, thay nội dung đang có ở đó.
+- Chưa kéo được thư mục từ ngoài vào. Hãy chép nó ở Explorer rồi dán vào cây.
+- Chỉ có trên Windows: xóa, chép ra ngoài, dán thư mục, và hoàn tác việc xóa, tạo, dán.
 
 ## Trạng thái Git trong cây thư mục
 
@@ -101,7 +102,7 @@ Vào **Settings → Plugins → File Viewer → Thư mục thêm**, mỗi dòng 
 | `workspace:write` | Nút "Mở trong tab": mở file và chuyển tới workspace chứa nó |
 | `settings:own` | Đọc "Thư mục thêm" |
 
-Plugin có một worker Node chạy với quyền user của bạn; Orca không sandbox worker. Worker chỉ dùng module có sẵn của Node và không gọi mạng. File chỉ bị thay đổi khi bạn thao tác trong mục [Sắp xếp file](#sắp-xếp-file). Trên Windows, [`files.mjs`](files.mjs) chạy hai chương trình có sẵn: `whoami.exe` để tìm Thùng rác của bạn, và `powershell.exe` với đoạn script cố định để đọc, ghi clipboard khi bạn dán hoặc chép file. Phần đọc trạng thái Git không chạy lệnh và không ghi file. Ngoài các thư mục được phép, plugin chỉ tự đọc thông tin Git của repo chứa chúng (`.git`, `.gitignore`, cấu hình Git của bạn) để biết nhánh, file bị ignore và file chưa commit. Panel bị từ chối mọi đường dẫn nằm ngoài workspace hoặc thư mục bạn đã thêm, kể cả qua symlink.
+Plugin có một worker Node chạy với quyền user của bạn; Orca không sandbox worker. Worker chỉ dùng module có sẵn của Node và không gọi mạng. File chỉ bị thay đổi khi bạn thao tác trong mục [Sắp xếp file](#sắp-xếp-file). Trên Windows, [`files.mjs`](files.mjs) chạy hai chương trình có sẵn: `whoami.exe` để tìm Thùng rác của bạn, và `powershell.exe` với đoạn script cố định để đọc, ghi clipboard khi bạn dán, chép hoặc kéo file ra ngoài. Phần đọc trạng thái Git không chạy lệnh và không ghi file. Ngoài các thư mục được phép, plugin chỉ tự đọc thông tin Git của repo chứa chúng (`.git`, `.gitignore`, cấu hình Git của bạn) để biết nhánh, file bị ignore và file chưa commit. Panel bị từ chối mọi đường dẫn nằm ngoài workspace hoặc thư mục bạn đã thêm, kể cả qua symlink.
 
 ## Giới hạn
 
