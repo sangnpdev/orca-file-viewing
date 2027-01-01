@@ -69,6 +69,9 @@ option { background: var(--bg); color: var(--fg); }
   display: block; width: 100%; padding: 1px 8px 1px 20px; border: 0; border-radius: 0; text-align: left;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; position: relative;
 }
+.icon { width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; }
+.icon:not([src]) { visibility: hidden; }
+.bar .icon { margin: 0; }
 .tree summary:hover, .file:hover, .file[aria-current] { background: var(--hover); }
 .tree summary::before { content: '▸'; position: absolute; left: 7px; color: var(--muted); }
 .tree [open] > summary::before { content: '▾'; }

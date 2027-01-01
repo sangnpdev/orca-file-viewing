@@ -26,6 +26,7 @@ Cần Orca desktop từ 1.4.291.
 Ngoài ra:
 
 - Tự theo workspace đang mở trong Orca. Chuyển nhánh bằng `git checkout` thì cây thư mục và file đang xem tự đổi theo. Muốn giữ cố định một thư mục thì chọn nó trong danh sách ở đầu panel.
+- Icon theo loại file và tên thư mục, giống VSCode.
 - Tìm theo tên file hoặc trong nội dung cả workspace; `Ctrl/Cmd+F` để tìm trong file đang mở.
 - File đang mở và cây thư mục tự tải lại khi có thay đổi trên ổ đĩa.
 - `.env` và file khóa bị che cho tới khi bấm "Hiện".
@@ -80,4 +81,4 @@ Sửa trong `src/` xong phải chạy `npm run build` và commit cả `dist/` l�
 
 ## Giấy phép
 
-[MIT](LICENSE). Thư viện đi kèm trong `dist/` và `vendor/` giữ giấy phép riêng của chúng.
+[MIT](LICENSE). Thư viện đi kèm trong `dist/` và `vendor/` giữ giấy phép riêng của chúng. Icon lấy từ [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) (MIT).

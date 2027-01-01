@@ -1,6 +1,6 @@
 {
   "name": "orca-file-viewer",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -11,7 +11,8 @@
     "test": "node --test \"test/*.test.mjs\""
   },
   "devDependencies": {
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "material-icon-theme": "5.42.0"
   },
   "dependencies": {
     "docx-preview": "0.4.1",

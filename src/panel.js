@@ -1,6 +1,7 @@
 import { readFile, request } from './api.js'
 import { button, formatSize, h, note, toggle } from './dom.js'
 import { createFind } from './find.js'
+import { icon, refreshIcons, setIcon } from './icons.js'
 import { baseName } from './paths.js'
 import { readLimit, render } from './render.js'
 
@@ -67,11 +68,13 @@ async function fillDir(ul, rel) {
 function treeNode(entry, rel) {
   if (!entry.dir) return fileButton(rel, entry.name)
   const children = h('ul')
-  const details = h('details', { className: entry.heavy ? 'heavy' : '' }, h('summary', { title: entry.name }, entry.name), children)
+  const img = icon(rel, true, openDirs.has(rel))
+  const details = h('details', { className: entry.heavy ? 'heavy' : '' }, h('summary', { title: entry.name }, img, entry.name), children)
   details.dataset.dir = rel
   // Gán open bên dưới cũng phát sự kiện toggle, nên thư mục đã mở lần trước tự tải lại.
   details.ontoggle = () => {
     if (!details.isConnected) return
+    setIcon(img, rel, true, details.open)
     if (details.open) { openDirs.add(rel); fillDir(children, rel) } else openDirs.delete(rel)
     saveRoot()
   }
@@ -84,6 +87,8 @@ function fileButton(rel, text, line) {
   el.className = 'file'
   el.title = rel
   el.dataset.rel = rel
+  // Kết quả tìm nội dung có icon ở dòng tên file, không lặp lại ở từng dòng khớp.
+  if (!line) el.prepend(icon(rel))
   return el
 }
 
@@ -211,7 +216,7 @@ async function runSearch() {
     let last = null
     for (const hit of found) {
       if (mode === 'find') { results.append(fileButton(hit, hit)); continue }
-      if (hit.rel !== last) results.append(h('div', { className: 'group', title: hit.rel }, last = hit.rel))
+      if (hit.rel !== last) results.append(h('div', { className: 'group', title: hit.rel }, icon(hit.rel), last = hit.rel))
       const el = fileButton(hit.rel, '', hit.line)
       el.append(h('span', { className: 'muted' }, `${hit.line}  `), hit.text)
       results.append(el)
@@ -226,6 +231,7 @@ async function runSearch() {
 const content = h('div', { className: 'content' })
 const find = createFind(content)
 const pathLabel = h('span', { className: 'path' })
+const pathIcon = h('span')
 const status = h('span', { className: 'muted', role: 'status' })
 
 // navigator.clipboard bị Orca chặn, nên ghi qua sự kiện copy ngay trong lúc click.
@@ -250,7 +256,7 @@ fullToggle.title = 'Ẩn cây thư mục'
 fullToggle.setAttribute('aria-label', 'Ẩn cây thư mục')
 setFull(Boolean(saved.get('full')))
 const header = h('header', { className: 'bar' },
-  button('←', closeFile, 'Quay lại danh sách file'), fullToggle, pathLabel, status,
+  button('←', closeFile, 'Quay lại danh sách file'), fullToggle, pathIcon, pathLabel, status,
   button('Chép đường dẫn', () => copy(file.rel)), copyContent, openTab)
 const viewer = h('main', { className: 'viewer' }, header, find.bar, content)
 
@@ -287,6 +293,7 @@ async function openFile(rel, { line, reload = false, reveal = false, state = {},
     file = { rel, mtime: null, size: 0, revealed: reveal, state, copyText: null }
     header.hidden = false
     pathLabel.textContent = pathLabel.title = rel
+    pathIcon.replaceChildren(icon(rel))
     status.textContent = 'Đang tải…'
     copyContent.hidden = true
     content.replaceChildren()
@@ -430,4 +437,5 @@ const width = saved.get('width')
 if (width) document.body.style.setProperty('--tree-width', `${width}px`)
 showMode()
 closeFile()
+orca.on('theme', refreshIcons)
 reloadRoots().then(() => orca.on('workspace.changed', follow))
